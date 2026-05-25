@@ -215,6 +215,16 @@ body {
 .parse-btn:active { transform: scale(0.98); box-shadow: 0 2px 6px rgba(45,138,78,0.3); }
 .parse-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
+.clear-btn {
+  background: none;
+  border: 1px dashed #ccc;
+  color: #999;
+  font-size: 13px;
+  padding: 8px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
 /* Page 2: Order Edit */
 .order-info {
   padding: 12px 16px;
@@ -261,7 +271,36 @@ body {
   font-size: 13px;
   color: var(--text-light);
 }
-.order-table td .item-name { font-size: 15px; }
+.order-table td .item-name {
+  font-size: 15px;
+  display: inline-block;
+  min-width: 40px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+.order-table td .item-name:focus,
+.order-table td .item-name:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  background: #f0faf4;
+}
+.order-table td .qty-value {
+  font-size: 15px;
+  display: inline-block;
+  min-width: 30px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+.order-table td .qty-value:focus,
+.order-table td .qty-value:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  background: #f0faf4;
+}
 .order-table td .unit-tag {
   font-size: 12px;
   color: var(--primary);
@@ -380,26 +419,40 @@ body {
   display: none;
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.6);
+  background: rgba(0,0,0,0.85);
   z-index: 200;
   justify-content: center;
-  align-items: center;
+  align-items: flex-start;
   flex-direction: column;
-  padding: 20px;
+  padding: 12px;
+  overflow-y: auto;
 }
 .modal-overlay.active { display: flex; }
 .modal-content {
   background: var(--white);
   border-radius: var(--radius);
   max-width: 100%;
-  max-height: 70vh;
-  overflow: auto;
-  padding: 16px;
+  width: 100%;
+  overflow: hidden;
+  padding: 0;
+}
+.modal-content img {
+  width: 100%;
+  display: block;
 }
 .modal-actions {
   display: flex;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 12px;
+  padding-bottom: env(safe-area-inset-bottom, 8px);
+  position: sticky;
+  bottom: 0;
+  background: rgba(0,0,0,0.85);
+  width: 100%;
+  max-width: 100%;
+  padding-top: 12px;
+  padding-left: 0;
+  padding-right: 0;
 }
 .modal-btn {
   padding: 12px 24px;
@@ -568,7 +621,7 @@ body {
 <div class="page active" id="page-new">
   <div class="input-section">
     <div class="text-area-wrap">
-      <textarea id="orderInput" placeholder="粘贴客户发来的订单文字，例如：&#10;&#10;华惠福订单&#10;小葱1&#10;蒜苗1&#10;精品莴笋2&#10;绿芹菜1&#10;大葱1捆"></textarea>
+      <textarea id="orderInput" placeholder="粘贴客户发来的订单文字，支持数量相加，例如：&#10;&#10;华惠福订单&#10;小葱1&#n油麦菜2+1+3&#10;白芹1+2&#10;大葱1捆"></textarea>
     </div>
   </div>
 
@@ -581,9 +634,15 @@ body {
       <span class="icon">🎤</span>
       <span id="voiceBtnText">语音输入</span>
     </button>
+  </div>
+  <div class="action-row">
     <button class="action-btn" onclick="loadDemo()">
       <span class="icon">📝</span>
-      <span>示例</span>
+      <span>示例(7项)</span>
+    </button>
+    <button class="action-btn" onclick="loadDemoLarge()">
+      <span class="icon">📋</span>
+      <span>大订单(25项)</span>
     </button>
   </div>
   <div class="voice-hint" id="voiceHint">正在录音，请说出订单内容...</div>
@@ -612,6 +671,9 @@ body {
 
   <div class="parse-btn-wrap">
     <button class="parse-btn" onclick="parseOrder()">开始解析订单</button>
+  </div>
+  <div style="padding: 4px 16px 16px; text-align: center;">
+    <button class="clear-btn" onclick="clearNewOrder()">清除并开始新订单</button>
   </div>
 </div>
 
@@ -763,7 +825,6 @@ function parseOrder() {
 
   let customerName = document.getElementById('customerName').value.trim();
   const items = [];
-  const specialUnits = ['捆', '个', '框', '袋', '把', '扎', '份', '盘', '包', '瓶', '盒', '箱', '篓'];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -777,19 +838,17 @@ function parseOrder() {
       continue;
     }
 
-    // Try to parse: name + number + optional unit
-    const match = line.match(/^(.+?)\s*(\d+\.?\d*)\s*(捆|个|框|袋|把|扎|份|盘|包|瓶|盒|箱|篓)?$/);
-    if (match) {
-      const name = match[1].trim();
-      const qty = parseFloat(match[2]);
-      const unit = match[3] || 'kg';
-
+    // Try to parse: name + quantityExpression + optional unit
+    // e.g. 油麦菜2+1+3, 白芹1+2, 园杆苦菜0.5
+    const parsed = parseOrderLine(line);
+    if (parsed) {
       // Merge same-name items
-      const existing = items.find(it => it.name === name && it.unit === unit);
+      const existing = items.find(it => it.name === parsed.name && it.unit === parsed.unit);
       if (existing) {
-        existing.qty += qty;
+        existing.qty += parsed.qty;
+        existing.qtyExpr = String(existing.qty);
       } else {
-        items.push({ name, qty, unit, price: '', subtotal: 0 });
+        items.push({ name: parsed.name, qty: parsed.qty, qtyExpr: parsed.qtyExpr, unit: parsed.unit, price: '', subtotal: 0 });
       }
     }
   }
@@ -813,6 +872,65 @@ function parseOrder() {
   navigateTo('edit');
 }
 
+// Parse a single line like "油麦菜2+1+3" or "白芹1+2" or "大葱1捆"
+function parseOrderLine(line) {
+  // Find where the quantity expression starts (first digit or decimal point before a digit)
+  // The quantity part consists of digits, +, . only
+  // The unit part (if any) is a Chinese unit character at the end
+  const specialUnits = ['捆', '个', '框', '袋', '把', '扎', '份', '盘', '包', '瓶', '盒', '箱', '篓', '斤', '公斤'];
+
+  // Try to find the split point between name and quantity
+  // Work from the end: strip optional unit char, then parse quantity expr
+  let working = line;
+  let unit = 'kg';
+
+  const lastChar = working.slice(-1);
+  if (specialUnits.includes(lastChar)) {
+    unit = lastChar;
+    working = working.slice(0, -1);
+  }
+
+  // Now find where the quantity expression starts
+  // Quantity expr: digits and + and .  e.g. 2+1+3, 0.5, 1+2
+  // Search from the end for the boundary
+  let qtyStart = -1;
+  for (let i = working.length - 1; i >= 0; i--) {
+    const ch = working[i];
+    if (/[\d+.]/.test(ch)) {
+      qtyStart = i;
+    } else {
+      break;
+    }
+  }
+
+  if (qtyStart < 0) return null; // No quantity found
+
+  const name = working.slice(0, qtyStart).trim();
+  const qtyExpr = working.slice(qtyStart);
+
+  if (!name) return null;
+
+  // Evaluate the quantity expression: "2+1+3" -> 6, "0.5" -> 0.5
+  const qty = evaluateQtyExpr(qtyExpr);
+  if (isNaN(qty) || qty <= 0) return null;
+
+  return { name, qty, qtyExpr, unit };
+}
+
+function evaluateQtyExpr(expr) {
+  // Replace + with actual addition by splitting and summing
+  // Also handle common OCR errors: replace Chinese plus with real plus
+  expr = expr.replace(/[＋]/g, '+');
+  const parts = expr.split('+');
+  let sum = 0;
+  for (const part of parts) {
+    const val = parseFloat(part);
+    if (isNaN(val)) return NaN;
+    sum += val;
+  }
+  return sum;
+}
+
 // ==================== Edit Page Rendering ====================
 function renderEditPage() {
   document.getElementById('editCustomerName').textContent = currentOrder.customer;
@@ -826,10 +944,18 @@ function renderOrderTable() {
   tbody.innerHTML = '';
   currentOrder.items.forEach((item, index) => {
     const tr = document.createElement('tr');
-    const qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + '<span class="unit-tag">' + item.unit + '</span>';
+    const qtyExpr = item.qtyExpr || String(item.qty);
+    let qtyDisplay;
+    if (qtyExpr.includes('+')) {
+      qtyDisplay = qtyExpr + '=' + item.qty;
+    } else {
+      qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + '<span class="unit-tag">' + item.unit + '</span>';
+    }
     tr.innerHTML = `
-      <td><span class="item-name">${escapeHtml(item.name)}</span></td>
-      <td>${qtyDisplay}</td>
+      <td><span class="item-name" contenteditable="true" data-field="name" data-index="${index}"
+          onblur="onItemEdit(this)" onkeydown="onEditKeydown(event,this)">${escapeHtml(item.name)}</span></td>
+      <td><span class="qty-value" contenteditable="true" data-field="qty" data-index="${index}"
+          onblur="onItemEdit(this)" onkeydown="onEditKeydown(event,this)">${qtyDisplay}</span></td>
       <td><input type="number" class="price-input" value="${item.price}" inputmode="decimal"
           placeholder="单价" data-index="${index}" oninput="onPriceInput(this)"></td>
       <td class="subtotal">${item.subtotal > 0 ? '¥' + item.subtotal.toFixed(2) : ''}</td>
@@ -837,6 +963,56 @@ function renderOrderTable() {
     `;
     tbody.appendChild(tr);
   });
+}
+
+function onItemEdit(el) {
+  const index = parseInt(el.dataset.index);
+  const field = el.dataset.field;
+  const item = currentOrder.items[index];
+  const rawValue = el.textContent.trim();
+
+  if (field === 'name') {
+    if (!rawValue) {
+      el.textContent = item.name || '未命名';
+      showToast('菜品名称不能为空');
+      return;
+    }
+    item.name = rawValue;
+  } else if (field === 'qty') {
+    // Strip unit tag text for parsing
+    const cleanValue = rawValue.replace(/<[^>]*>/g, '').trim();
+    // Try to parse as expression (e.g. 2+1+3) or plain number
+    const qty = evaluateQtyExpr(cleanValue);
+    if (isNaN(qty) || qty <= 0) {
+      const qe = item.qtyExpr || String(item.qty);
+      el.innerHTML = qe.includes('+') ? (qe + '=' + item.qty) : (item.unit === 'kg' ? item.qty : item.qty + '<span class="unit-tag">' + item.unit + '</span>');
+      showToast('数量格式错误');
+      return;
+    }
+    item.qty = qty;
+    item.qtyExpr = cleanValue;
+    // Refresh display
+    const qe = item.qtyExpr || String(item.qty);
+    if (qe.includes('+')) {
+      el.innerHTML = qe + '=' + item.qty;
+    } else {
+      el.innerHTML = item.unit === 'kg' ? item.qty : item.qty + '<span class="unit-tag">' + item.unit + '</span>';
+    }
+    // Recalculate subtotal if price exists
+    if (item.price) {
+      item.subtotal = item.price * item.qty;
+      const row = el.closest('tr');
+      row.querySelector('.subtotal').textContent = '¥' + item.subtotal.toFixed(2);
+    }
+    calculateTotal();
+  }
+}
+
+function onEditKeydown(e, el) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    el.blur();
+  }
 }
 
 function onPriceInput(el) {
@@ -862,28 +1038,15 @@ function calculateTotal() {
 }
 
 function addEmptyRow() {
-  currentOrder.items.push({ name: '', qty: 1, unit: 'kg', price: '', subtotal: 0 });
+  currentOrder.items.push({ name: '', qty: 1, qtyExpr: '1', unit: 'kg', price: '', subtotal: 0 });
   renderOrderTable();
-  // Focus the last row's name editing
+  // Focus the last row's name for editing
   const tbody = document.getElementById('orderBody');
   const lastRow = tbody.lastElementChild;
   const nameCell = lastRow.querySelector('.item-name');
-  // Make name editable
-  nameCell.contentEditable = true;
-  nameCell.focus();
-  nameCell.addEventListener('blur', function() {
-    currentOrder.items[currentOrder.items.length - 1].name = this.textContent.trim();
-    if (!this.textContent.trim()) {
-      nameCell.textContent = '新菜品';
-      currentOrder.items[currentOrder.items.length - 1].name = '新菜品';
-    }
-  });
-  nameCell.addEventListener('keydown', function(e) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      this.blur();
-    }
-  });
+  if (nameCell) {
+    nameCell.focus();
+  }
 }
 
 function deleteRow(index) {
@@ -905,7 +1068,7 @@ function generateImage() {
     return;
   }
 
-  // Populate export area
+  // Populate export area — no scaling, just a clean long image
   const exportArea = document.getElementById('export-area');
   document.getElementById('exportTitle').textContent = currentOrder.customer;
 
@@ -913,7 +1076,13 @@ function generateImage() {
   exportBody.innerHTML = '';
   currentOrder.items.forEach(item => {
     const tr = document.createElement('tr');
-    const qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + item.unit;
+    const qe = item.qtyExpr || String(item.qty);
+    let qtyDisplay;
+    if (qe.includes('+')) {
+      qtyDisplay = qe + '=' + item.qty;
+    } else {
+      qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + item.unit;
+    }
     const subtotal = item.subtotal > 0 ? item.subtotal.toFixed(2) : '-';
     const price = item.price ? item.price.toFixed(2) : '-';
     tr.innerHTML = `
@@ -938,11 +1107,18 @@ function generateImage() {
   exportArea.style.opacity = '0';
 
   setTimeout(() => {
+    const scrollH = exportArea.scrollHeight;
+    const imgWidth = 720;
+    // Use scale=1 to avoid canvas size limit (max ~16384px on most devices)
+    // At 720px wide, 30 rows of ~50px each = 1500px + header/footer ≈ 1800px → well within limit
     html2canvas(exportArea, {
-      scale: 2,
+      scale: 1,
       useCORS: true,
       backgroundColor: '#ffffff',
-      width: 720
+      width: imgWidth,
+      height: scrollH,
+      windowWidth: imgWidth,
+      windowHeight: scrollH
     }).then(canvas => {
       exportArea.style.position = 'fixed';
       exportArea.style.top = '-9999px';
@@ -953,7 +1129,7 @@ function generateImage() {
       canvas.toBlob(blob => {
         generatedImageBlob = blob;
         const url = URL.createObjectURL(blob);
-        document.getElementById('imagePreview').innerHTML = `<img src="${url}" style="width:100%;max-width:360px;display:block;margin:0 auto;">`;
+        document.getElementById('imagePreview').innerHTML = `<img src="${url}" style="width:100%;display:block;">`;
         document.getElementById('imageModal').classList.add('active');
       }, 'image/png');
     }).catch(err => {
@@ -965,7 +1141,7 @@ function generateImage() {
       showToast('图片生成失败，请重试');
       console.error(err);
     });
-  }, 100);
+  }, 200);
 }
 
 function saveImage() {
@@ -1204,9 +1380,15 @@ async function performOCR(imageData) {
   overlay.classList.add('active');
   progressFill.style.width = '0%';
   progressText.textContent = '0%';
-  statusText.textContent = '正在加载识别引擎...';
+  statusText.textContent = '正在优化图片...';
 
   try {
+    // Step 1: Preprocess image for better OCR accuracy
+    const preprocessedImage = await preprocessImage(imageData);
+    document.getElementById('ocrPreview').src = preprocessedImage;
+
+    statusText.textContent = '正在加载识别引擎...';
+
     const worker = await Tesseract.createWorker('chi_sim+eng', 1, {
       logger: m => {
         if (m.status === 'recognizing text') {
@@ -1225,21 +1407,12 @@ async function performOCR(imageData) {
       }
     });
 
-    const { data: { text } } = await worker.recognize(imageData);
+    const { data: { text } } = await worker.recognize(preprocessedImage);
     await worker.terminate();
 
     if (text.trim()) {
-      // Clean up OCR result
-      let cleanedText = text
-        .replace(/\r\n/g, '\n')
-        .replace(/\r/g, '\n')
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0)
-        .join('\n');
-
-      // Remove common OCR artifacts
-      cleanedText = cleanedText.replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s\n.\/捆个框袋把扎份盘包瓶盒箱篓斤kgKG]+/g, '');
+      // Step 2: Post-process OCR result with corrections
+      let cleanedText = correctOCRText(text);
 
       // Fill textarea
       const textarea = document.getElementById('orderInput');
@@ -1257,7 +1430,7 @@ async function performOCR(imageData) {
         }
       }
 
-      showToast('识别完成，请检查并补充');
+      showToast('识别完成，请检查并修正');
     } else {
       showToast('未能识别到文字，请手动输入');
     }
@@ -1267,6 +1440,159 @@ async function performOCR(imageData) {
   }
 
   overlay.classList.remove('active');
+}
+
+// Image preprocessing: grayscale + contrast enhancement + thresholding
+function preprocessImage(imageData) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = function() {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      // Resize to a reasonable size for OCR (max 1500px width)
+      const maxWidth = 1500;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxWidth) {
+        h = Math.round(h * maxWidth / w);
+        w = maxWidth;
+      }
+      canvas.width = w;
+      canvas.height = h;
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imageData = ctx.getImageData(0, 0, w, h);
+      const data = imageData.data;
+
+      // Step 1: Convert to grayscale + increase contrast
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        // Grayscale
+        let gray = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Increase contrast (factor = 1.5)
+        gray = (gray - 128) * 1.5 + 128;
+        // Clamp
+        gray = Math.max(0, Math.min(255, gray));
+        data[i] = data[i + 1] = data[i + 2] = gray;
+      }
+
+      // Step 2: Adaptive thresholding (Otsu-like)
+      // Simple approach: use a global threshold based on mean
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        sum += data[i];
+      }
+      const mean = sum / (data.length / 4);
+      const threshold = mean * 0.85; // Slightly darker threshold
+
+      for (let i = 0; i < data.length; i += 4) {
+        const val = data[i] < threshold ? 0 : 255;
+        data[i] = data[i + 1] = data[i + 2] = val;
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.src = imageData;
+  });
+}
+
+// OCR post-processing correction dictionary
+function correctOCRText(text) {
+  // Common vegetable names correction map
+  const corrections = {
+    '油表菜': '油麦菜', '油麦莱': '油麦菜', '油麦莱': '油麦菜',
+    '白芹': '白芹', '白介': '白芹',
+    '上海青': '上海青', '上海青': '上海青',
+    '园杆苦菜': '圆杆苦菜', '圆杆苦莱': '圆杆苦菜', '园杆苦莱': '圆杆苦菜',
+    '花叶生菜': '花叶生菜', '花叶生莱': '花叶生菜',
+    '小葱': '小葱', '小態': '小葱',
+    '蒜苗': '蒜苗', '蒜苔': '蒜苔',
+    '莴笋': '莴笋', '萵笋': '莴笋',
+    '芹菜': '芹菜', '芹莱': '芹菜',
+    '大葱': '大葱', '大態': '大葱',
+    '苦菜': '苦菜', '苦莱': '苦菜',
+    '生菜': '生菜', '生莱': '生菜',
+    '白菜': '白菜', '白莱': '白菜',
+    '菠菜': '菠菜', '菠莱': '菠菜',
+    '香菜': '香菜', '香莱': '香菜',
+    '韭菜': '韭菜', '韭莱': '韭菜',
+    '茼蒿': '茼蒿', '同蒿': '茼蒿',
+    '芥蓝': '芥蓝', '芥兰': '芥蓝',
+    '西兰花': '西兰花', '西蓝花': '西兰花',
+    '花菜': '花菜', '花椰菜': '花菜',
+    '西红柿': '西红柿', '番茄': '西红柿',
+    '黄瓜': '黄瓜', '青瓜': '黄瓜',
+    '苦瓜': '苦瓜', '丝瓜': '丝瓜',
+    '南瓜': '南瓜', '冬瓜': '冬瓜',
+    '茄子': '茄子', '辣椒': '辣椒',
+    '青椒': '青椒', '红椒': '红椒',
+    '土豆': '土豆', '马铃薯': '土豆',
+    '红薯': '红薯', '地瓜': '红薯',
+    '芋头': '芋头', '山药': '山药',
+    '莲藕': '莲藕', '藕': '藕',
+    '萝卜': '萝卜', '胡萝卜': '胡萝卜',
+    '洋葱': '洋葱', '大蒜': '大蒜',
+    '生姜': '生姜', '姜': '姜',
+    '蘑菇': '蘑菇', '香菇': '香菇',
+    '木耳': '木耳', '银耳': '银耳',
+    '豌豆': '豌豆', '豆角': '豆角',
+    '毛豆': '毛豆', '荷兰豆': '荷兰豆',
+    '玉米': '玉米', '花生': '花生',
+    '豆芽': '豆芽', '绿豆芽': '绿豆芽',
+    '豆腐': '豆腐', '豆皮': '豆皮',
+    '海带': '海带', '紫菜': '紫菜',
+    '竹笋': '竹笋', '芦笋': '芦笋',
+    '空心菜': '空心菜', '藤藤菜': '空心菜',
+    '油麦': '油麦菜',
+    '圆杆': '圆杆苦菜',
+  };
+
+  // Common OCR character replacements
+  const charReplacements = {
+    '０': '0', '１': '1', '２': '2', '３': '3', '４': '4',
+    '５': '5', '６': '6', '７': '7', '８': '8', '９': '9',
+    '＋': '+', '。': '.', '，': ',',
+    '〇': '0', '一': '1', '二': '2', '三': '3', '四': '4',
+    '五': '5', '六': '6', '七': '7', '八': '8', '九': '9',
+    '十': '10',
+  };
+
+  let lines = text
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0);
+
+  lines = lines.map(line => {
+    // Replace full-width chars
+    for (const [from, to] of Object.entries(charReplacements)) {
+      line = line.split(from).join(to);
+    }
+
+    // Fix common OCR errors in numbers (O->0, l->1, I->1, etc.)
+    line = line.replace(/([a-zA-Z\u4e00-\u9fa5])O(\d)/g, '$10$2');
+    line = line.replace(/([a-zA-Z\u4e00-\u9fa5])o(\d)/g, '$10$2');
+    line = line.replace(/l([+\d])/g, '1$1');
+    line = line.replace(/I([+\d])/g, '1$1');
+
+    // Apply vegetable name corrections (partial match)
+    for (const [wrong, right] of Object.entries(corrections)) {
+      if (line.includes(wrong)) {
+        line = line.replace(wrong, right);
+      }
+    }
+
+    // Remove noise characters that OCR often inserts
+    line = line.replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s+./捆个框袋把扎份盘包瓶盒箱篓斤kgKG]/g, '');
+
+    return line;
+  });
+
+  return lines.join('\n');
 }
 function formatDateTime(date) {
   const y = date.getFullYear();
@@ -1297,10 +1623,29 @@ function showToast(msg) {
   setTimeout(() => toast.classList.remove('show'), 2000);
 }
 
+// ==================== Demo & Clear ====================
+function clearNewOrder() {
+  document.getElementById('orderInput').value = '';
+  document.getElementById('customerName').value = '';
+  showToast('已清除，可开始新订单');
+}
+
 function loadDemo() {
-  document.getElementById('orderInput').value = '华惠福订单\n小葱1\n蒜苗1\n精品莴笋2\n绿芹菜1\n大葱1捆';
+  document.getElementById('orderInput').value = '华惠福订单\n小葱1\n蒜苗1\n精品莴笋2\n绿芹菜1\n大葱1捆\n油麦菜2+1+3\n白芹1+2';
   document.getElementById('customerName').value = '华惠福';
-  showToast('已加载示例订单');
+  showToast('已加载示例订单（7个菜品）');
+}
+
+function loadDemoLarge() {
+  document.getElementById('orderInput').value =
+    '大酒店订单\n' +
+    '小葱3\n蒜苗2\n精品莴笋5\n绿芹菜3\n大葱2捆\n' +
+    '油麦菜4+2+3\n白芹2+1\n上海青3+1\n圆杆苦菜2\n花叶生菜4\n' +
+    '香菜1\n菠菜3\n小番茄2筐\n黄瓜5\n茄子3\n' +
+    '青椒4\n土豆10\n红薯3\n胡萝卜2\n洋葱2\n' +
+    '西蓝花3\n豆角2\n南瓜1\n冬瓜2\n丝瓜3';
+  document.getElementById('customerName').value = '大酒店';
+  showToast('已加载大订单示例（25个菜品）');
 }
 </script>
 </body>
