@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>蔬菜订单计算器</title>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+:root {
+  --primary: #2d8a4e;
+  --primary-light: #3da963;
+  --primary-dark: #1e6b3a;
+  --bg: #f5f7f5;
+  --white: #ffffff;
+  --text: #333333;
+  --text-light: #888888;
+  --border: #e0e6e0;
+  --danger: #e74c3c;
+  --shadow: 0 2px 12px rgba(0,0,0,0.08);
+  --radius: 12px;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.5;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Header */
+.header {
+  background: linear-gradient(135deg, var(--primary), var(--primary-light));
+  color: white;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 2px 8px rgba(45,138,78,0.3);
+}
+.header h1 { font-size: 18px; font-weight: 600; }
+.header-btn {
+  background: rgba(255,255,255,0.2);
+  border: none;
+  color: white;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.header-btn:active { background: rgba(255,255,255,0.3); }
+.back-btn {
+  background: none;
+  border: none;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.back-btn svg { width: 20px; height: 20px; }
+
+/* Page Container */
+.page { display: none; padding-bottom: 80px; }
+.page.active { display: block; }
+
+/* Page 1: New Order */
+.input-section { padding: 16px; }
+.text-area-wrap {
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+.text-area-wrap textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  font-size: 16px;
+  padding: 12px;
+  min-height: 160px;
+  line-height: 1.8;
+  color: var(--text);
+  border-radius: 10px;
+  font-family: inherit;
+}
+.text-area-wrap textarea::placeholder { color: #bbb; }
+
+.action-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.action-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 8px;
+  background: var(--white);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.action-btn:active { border-color: var(--primary); background: #f0faf4; }
+.action-btn .icon { font-size: 28px; }
+.action-btn.recording { border-color: var(--danger); background: #fff5f5; animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.7; } }
+
+.voice-hint {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-light);
+  padding: 4px;
+  display: none;
+}
+.voice-hint.active { display: block; color: var(--danger); }
+
+/* OCR progress */
+.ocr-overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.6);
+  z-index: 300;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+}
+.ocr-overlay.active { display: flex; }
+.ocr-box {
+  background: white;
+  border-radius: 16px;
+  padding: 30px 28px;
+  width: 280px;
+  text-align: center;
+}
+.ocr-box .ocr-icon { font-size: 40px; margin-bottom: 12px; }
+.ocr-box .ocr-title { font-size: 16px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
+.ocr-box .ocr-status { font-size: 13px; color: var(--text-light); margin-bottom: 16px; }
+.ocr-progress-bar {
+  width: 100%;
+  height: 8px;
+  background: #e8e8e8;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.ocr-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--primary-light));
+  border-radius: 4px;
+  width: 0%;
+  transition: width 0.3s;
+}
+.ocr-progress-text { font-size: 13px; color: var(--text-light); }
+
+.ocr-preview {
+  max-width: 100%;
+  max-height: 120px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  object-fit: contain;
+}
+
+.customer-input {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.customer-input label { font-size: 15px; white-space: nowrap; color: var(--text); }
+.customer-input input {
+  flex: 1;
+  height: 44px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 0 14px;
+  font-size: 16px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.customer-input input:focus { border-color: var(--primary); }
+
+.parse-btn-wrap { padding: 8px 16px 16px; }
+.parse-btn {
+  width: 100%;
+  height: 52px;
+  background: linear-gradient(135deg, var(--primary), var(--primary-light));
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(45,138,78,0.3);
+  transition: all 0.2s;
+}
+.parse-btn:active { transform: scale(0.98); box-shadow: 0 2px 6px rgba(45,138,78,0.3); }
+.parse-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+/* Page 2: Order Edit */
+.order-info {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.order-info .customer-name { font-size: 16px; font-weight: 600; color: var(--primary-dark); }
+.order-info .time { font-size: 12px; color: var(--text-light); }
+
+.order-table-wrap {
+  margin: 0 16px;
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.order-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.order-table thead th {
+  background: var(--primary);
+  color: white;
+  padding: 12px 8px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+.order-table thead th:first-child { text-align: left; padding-left: 14px; }
+.order-table thead th:nth-child(2) { width: 60px; }
+.order-table thead th:nth-child(3) { width: 80px; }
+.order-table thead th:nth-child(4) { width: 80px; }
+.order-table tbody tr { border-bottom: 1px solid var(--border); }
+.order-table tbody tr:last-child { border-bottom: none; }
+.order-table td {
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 15px;
+  vertical-align: middle;
+}
+.order-table td:first-child { text-align: left; padding-left: 14px; font-weight: 500; }
+.order-table td .qty {
+  font-size: 13px;
+  color: var(--text-light);
+}
+.order-table td .item-name { font-size: 15px; }
+.order-table td .unit-tag {
+  font-size: 12px;
+  color: var(--primary);
+  background: #e8f5ec;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+.price-input {
+  width: 72px;
+  height: 38px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 15px;
+  outline: none;
+  color: var(--text);
+  transition: border-color 0.2s;
+}
+.price-input:focus { border-color: var(--primary); }
+.price-input::-webkit-outer-spin-button,
+.price-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.price-input[type=number] { -moz-appearance: textfield; }
+.subtotal { color: var(--primary-dark); font-weight: 600; }
+
+.total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  margin: 12px 16px;
+  background: linear-gradient(135deg, #e8f5ec, #d4edda);
+  border-radius: var(--radius);
+  border: 2px solid var(--primary-light);
+}
+.total-label { font-size: 17px; font-weight: 600; color: var(--text); }
+.total-amount { font-size: 24px; font-weight: 700; color: var(--primary-dark); }
+
+.gen-btn-wrap { padding: 16px; display: flex; gap: 12px; }
+.gen-btn {
+  flex: 1;
+  height: 50px;
+  border: none;
+  border-radius: var(--radius);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+.gen-btn:active { transform: scale(0.98); }
+.gen-btn.primary {
+  background: linear-gradient(135deg, var(--primary), var(--primary-light));
+  color: white;
+  box-shadow: 0 4px 12px rgba(45,138,78,0.3);
+}
+.gen-btn.secondary {
+  background: var(--white);
+  color: var(--text);
+  border: 2px solid var(--border);
+}
+
+/* Page 3: History */
+.search-wrap {
+  padding: 12px 16px;
+}
+.search-input {
+  width: 100%;
+  height: 44px;
+  background: var(--white);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 0 14px 0 40px;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.2s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'%3E%3C/circle%3E%3Cpath d='m21 21-4.3-4.3'%3E%3C/path%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 12px center;
+}
+.search-input:focus { border-color: var(--primary); }
+
+.history-list { padding: 0 16px; }
+.history-item {
+  background: var(--white);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.history-item:active { background: #f8faf8; }
+.history-item .info { flex: 1; }
+.history-item .customer { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.history-item .meta { font-size: 13px; color: var(--text-light); }
+.history-item .amount { font-size: 18px; font-weight: 700; color: var(--primary-dark); white-space: nowrap; }
+.history-item .arrow { color: var(--text-light); font-size: 18px; margin-left: 10px; }
+
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  color: var(--text-light);
+}
+.empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+.empty-state p { font-size: 15px; }
+
+/* Image Preview Modal */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.6);
+  z-index: 200;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  padding: 20px;
+}
+.modal-overlay.active { display: flex; }
+.modal-content {
+  background: var(--white);
+  border-radius: var(--radius);
+  max-width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 16px;
+}
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.modal-btn {
+  padding: 12px 24px;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  color: white;
+  flex: 1;
+}
+.modal-btn.save { background: var(--primary); }
+.modal-btn.share { background: #2196F3; }
+.modal-btn.close { background: #999; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  top: 80px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-20px);
+  background: rgba(0,0,0,0.75);
+  color: white;
+  padding: 10px 24px;
+  border-radius: 8px;
+  font-size: 14px;
+  z-index: 999;
+  opacity: 0;
+  transition: all 0.3s;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Bottom Nav */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--white);
+  display: flex;
+  border-top: 1px solid var(--border);
+  z-index: 100;
+  box-shadow: 0 -2px 8px rgba(0,0,0,0.05);
+}
+.nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+  font-size: 11px;
+  color: var(--text-light);
+  cursor: pointer;
+  transition: color 0.2s;
+  border: none;
+  background: none;
+}
+.nav-item.active { color: var(--primary); }
+.nav-item .nav-icon { font-size: 22px; margin-bottom: 2px; }
+
+/* Delete btn */
+.delete-row-btn {
+  background: none;
+  border: none;
+  color: #ccc;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.delete-row-btn:active { color: var(--danger); }
+
+/* Image for export (hidden) */
+#export-area {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  width: 720px;
+  background: white;
+  padding: 0;
+}
+#export-area .export-title {
+  text-align: center;
+  padding: 30px 20px 20px;
+  font-size: 28px;
+  font-weight: 700;
+  color: #333;
+  border-bottom: 3px solid var(--primary);
+}
+#export-area table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 20px;
+}
+#export-area table th {
+  background: var(--primary);
+  color: white;
+  padding: 14px 16px;
+  text-align: center;
+  font-weight: 500;
+  border: 1px solid #1e6b3a;
+}
+#export-area table th:first-child { text-align: left; }
+#export-area table td {
+  padding: 12px 16px;
+  text-align: center;
+  border: 1px solid #ddd;
+  color: #333;
+}
+#export-area table td:first-child { text-align: left; font-weight: 500; }
+#export-area .export-total {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 20px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  border: 1px solid #ddd;
+  border-top: 3px solid var(--primary);
+}
+#export-area .export-time {
+  text-align: center;
+  padding: 16px;
+  font-size: 16px;
+  color: #999;
+}
+
+/* Add row */
+.add-row-wrap { padding: 8px 16px; }
+.add-row-btn {
+  width: 100%;
+  height: 44px;
+  background: var(--white);
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  color: var(--primary);
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.add-row-btn:active { background: #f0faf4; }
+</style>
+</head>
+<body>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Header -->
+<div class="header" id="mainHeader">
+  <h1 id="headerTitle">蔬菜订单计算器</h1>
+  <button class="header-btn" onclick="navigateTo('history')" id="historyBtn" style="display:none;">
+    <span>📋</span> 历史订单
+  </button>
+  <button class="back-btn" id="backBtn" style="display:none;" onclick="goBack()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    返回
+  </button>
+</div>
+
+<!-- Page 1: New Order -->
+<div class="page active" id="page-new">
+  <div class="input-section">
+    <div class="text-area-wrap">
+      <textarea id="orderInput" placeholder="粘贴客户发来的订单文字，例如：&#10;&#10;华惠福订单&#10;小葱1&#10;蒜苗1&#10;精品莴笋2&#10;绿芹菜1&#10;大葱1捆"></textarea>
+    </div>
+  </div>
+
+  <div class="action-row">
+    <button class="action-btn" id="cameraBtn" onclick="triggerImageUpload()">
+      <span class="icon">📷</span>
+      <span>拍照识别</span>
+    </button>
+    <button class="action-btn" id="voiceBtn" onclick="toggleVoice()">
+      <span class="icon">🎤</span>
+      <span id="voiceBtnText">语音输入</span>
+    </button>
+    <button class="action-btn" onclick="loadDemo()">
+      <span class="icon">📝</span>
+      <span>示例</span>
+    </button>
+  </div>
+  <div class="voice-hint" id="voiceHint">正在录音，请说出订单内容...</div>
+
+  <!-- Hidden file input for image upload -->
+  <input type="file" id="imageInput" accept="image/*" style="display:none;" onchange="handleImageUpload(event)">
+
+  <!-- OCR Progress Overlay -->
+  <div class="ocr-overlay" id="ocrOverlay">
+    <div class="ocr-box">
+      <div class="ocr-icon">🔍</div>
+      <div class="ocr-title">正在识别订单图片</div>
+      <img class="ocr-preview" id="ocrPreview" src="" alt="">
+      <div class="ocr-status" id="ocrStatus">准备中...</div>
+      <div class="ocr-progress-bar">
+        <div class="ocr-progress-fill" id="ocrProgressFill"></div>
+      </div>
+      <div class="ocr-progress-text" id="ocrProgressText">0%</div>
+    </div>
+  </div>
+
+  <div class="customer-input">
+    <label>客户名称：</label>
+    <input type="text" id="customerName" placeholder="自动识别或手动输入">
+  </div>
+
+  <div class="parse-btn-wrap">
+    <button class="parse-btn" onclick="parseOrder()">开始解析订单</button>
+  </div>
+</div>
+
+<!-- Page 2: Order Edit -->
+<div class="page" id="page-edit">
+  <div class="order-info">
+    <span class="customer-name" id="editCustomerName"></span>
+    <span class="time" id="editTime"></span>
+  </div>
+
+  <div class="order-table-wrap">
+    <table class="order-table">
+      <thead>
+        <tr>
+          <th>菜品</th>
+          <th>数量</th>
+          <th>单价</th>
+          <th>总价</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="orderBody"></tbody>
+    </table>
+  </div>
+
+  <div class="add-row-wrap">
+    <button class="add-row-btn" onclick="addEmptyRow()">＋ 添加菜品</button>
+  </div>
+
+  <div class="total-row">
+    <span class="total-label">合计金额</span>
+    <span class="total-amount" id="totalAmount">¥0.00</span>
+  </div>
+
+  <div class="gen-btn-wrap">
+    <button class="gen-btn secondary" onclick="saveOrder()">💾 保存</button>
+    <button class="gen-btn primary" onclick="generateImage()">🖼️ 生成图片</button>
+  </div>
+</div>
+
+<!-- Page 3: History -->
+<div class="page" id="page-history">
+  <div class="search-wrap">
+    <input type="text" class="search-input" id="searchInput" placeholder="搜索客户名称..." oninput="filterHistory()">
+  </div>
+  <div class="history-list" id="historyList"></div>
+</div>
+
+<!-- Image Preview Modal -->
+<div class="modal-overlay" id="imageModal">
+  <div class="modal-content" id="imagePreview"></div>
+  <div class="modal-actions">
+    <button class="modal-btn save" onclick="saveImage()">保存图片</button>
+    <button class="modal-btn share" onclick="shareImage()">分享</button>
+    <button class="modal-btn close" onclick="closeModal()">关闭</button>
+  </div>
+</div>
+
+<!-- Export Area (hidden, for html2canvas) -->
+<div id="export-area">
+  <div class="export-title" id="exportTitle">订单</div>
+  <table>
+    <thead>
+      <tr>
+        <th>菜品</th>
+        <th>数量</th>
+        <th>单价(元)</th>
+        <th>小计(元)</th>
+      </tr>
+    </thead>
+    <tbody id="exportBody"></tbody>
+  </table>
+  <div class="export-total" id="exportTotal">合计：¥0.00</div>
+  <div class="export-time" id="exportTime"></div>
+</div>
+
+<!-- Bottom Nav -->
+<div class="bottom-nav" id="bottomNav">
+  <button class="nav-item active" onclick="navigateTo('new')" id="nav-new">
+    <span class="nav-icon">📝</span>
+    <span>新建订单</span>
+  </button>
+  <button class="nav-item" onclick="navigateTo('history')" id="nav-history">
+    <span class="nav-icon">📋</span>
+    <span>历史订单</span>
+  </button>
+</div>
+
+<script>
+// ==================== State ====================
+let currentOrder = { customer: '', items: [], time: '' };
+let editingHistoryId = null;
+let generatedImageBlob = null;
+let recognition = null;
+let isRecording = false;
+
+// ==================== Navigation ====================
+function navigateTo(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + page).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const navEl = document.getElementById('nav-' + page);
+  if (navEl) navEl.classList.add('active');
+
+  const header = document.getElementById('mainHeader');
+  const backBtn = document.getElementById('backBtn');
+  const historyBtn = document.getElementById('historyBtn');
+  const bottomNav = document.getElementById('bottomNav');
+
+  if (page === 'new') {
+    document.getElementById('headerTitle').textContent = '蔬菜订单计算器';
+    backBtn.style.display = 'none';
+    historyBtn.style.display = '';
+    bottomNav.style.display = 'flex';
+  } else if (page === 'edit') {
+    document.getElementById('headerTitle').textContent = '编辑订单';
+    backBtn.style.display = 'flex';
+    historyBtn.style.display = 'none';
+    bottomNav.style.display = 'none';
+  } else if (page === 'history') {
+    document.getElementById('headerTitle').textContent = '历史订单';
+    backBtn.style.display = 'none';
+    historyBtn.style.display = 'none';
+    bottomNav.style.display = 'flex';
+    loadHistory();
+  }
+}
+
+function goBack() {
+  if (editingHistoryId) {
+    editingHistoryId = null;
+  }
+  navigateTo('new');
+}
+
+// ==================== Order Parsing ====================
+function parseOrder() {
+  const text = document.getElementById('orderInput').value.trim();
+  if (!text) {
+    showToast('请先输入订单内容');
+    return;
+  }
+
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l);
+  if (lines.length === 0) {
+    showToast('未识别到有效内容');
+    return;
+  }
+
+  let customerName = document.getElementById('customerName').value.trim();
+  const items = [];
+  const specialUnits = ['捆', '个', '框', '袋', '把', '扎', '份', '盘', '包', '瓶', '盒', '箱', '篓'];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Skip if it looks like a title (first line with special chars or "订单" keyword)
+    if (i === 0 && (line.includes('订单') || line.length <= 8 && !/\d/.test(line))) {
+      if (!customerName) {
+        customerName = line.replace(/订单$/, '').trim();
+        document.getElementById('customerName').value = customerName;
+      }
+      continue;
+    }
+
+    // Try to parse: name + number + optional unit
+    const match = line.match(/^(.+?)\s*(\d+\.?\d*)\s*(捆|个|框|袋|把|扎|份|盘|包|瓶|盒|箱|篓)?$/);
+    if (match) {
+      const name = match[1].trim();
+      const qty = parseFloat(match[2]);
+      const unit = match[3] || 'kg';
+
+      // Merge same-name items
+      const existing = items.find(it => it.name === name && it.unit === unit);
+      if (existing) {
+        existing.qty += qty;
+      } else {
+        items.push({ name, qty, unit, price: '', subtotal: 0 });
+      }
+    }
+  }
+
+  if (items.length === 0) {
+    showToast('未识别到菜品，请检查格式');
+    return;
+  }
+
+  if (!customerName) {
+    customerName = '客户订单';
+  }
+
+  currentOrder = {
+    customer: customerName,
+    items,
+    time: formatDateTime(new Date())
+  };
+  editingHistoryId = null;
+  renderEditPage();
+  navigateTo('edit');
+}
+
+// ==================== Edit Page Rendering ====================
+function renderEditPage() {
+  document.getElementById('editCustomerName').textContent = currentOrder.customer;
+  document.getElementById('editTime').textContent = currentOrder.time;
+  renderOrderTable();
+  calculateTotal();
+}
+
+function renderOrderTable() {
+  const tbody = document.getElementById('orderBody');
+  tbody.innerHTML = '';
+  currentOrder.items.forEach((item, index) => {
+    const tr = document.createElement('tr');
+    const qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + '<span class="unit-tag">' + item.unit + '</span>';
+    tr.innerHTML = `
+      <td><span class="item-name">${escapeHtml(item.name)}</span></td>
+      <td>${qtyDisplay}</td>
+      <td><input type="number" class="price-input" value="${item.price}" inputmode="decimal"
+          placeholder="单价" data-index="${index}" oninput="onPriceInput(this)"></td>
+      <td class="subtotal">${item.subtotal > 0 ? '¥' + item.subtotal.toFixed(2) : ''}</td>
+      <td><button class="delete-row-btn" onclick="deleteRow(${index})">×</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function onPriceInput(el) {
+  const index = parseInt(el.dataset.index);
+  const price = parseFloat(el.value) || 0;
+  currentOrder.items[index].price = price;
+  currentOrder.items[index].subtotal = price * currentOrder.items[index].qty;
+
+  // Update subtotal cell
+  const row = el.closest('tr');
+  const subtotalCell = row.querySelector('.subtotal');
+  subtotalCell.textContent = currentOrder.items[index].subtotal > 0 ? '¥' + currentOrder.items[index].subtotal.toFixed(2) : '';
+
+  calculateTotal();
+}
+
+function calculateTotal() {
+  let total = 0;
+  currentOrder.items.forEach(item => {
+    total += item.subtotal;
+  });
+  document.getElementById('totalAmount').textContent = '¥' + total.toFixed(2);
+}
+
+function addEmptyRow() {
+  currentOrder.items.push({ name: '', qty: 1, unit: 'kg', price: '', subtotal: 0 });
+  renderOrderTable();
+  // Focus the last row's name editing
+  const tbody = document.getElementById('orderBody');
+  const lastRow = tbody.lastElementChild;
+  const nameCell = lastRow.querySelector('.item-name');
+  // Make name editable
+  nameCell.contentEditable = true;
+  nameCell.focus();
+  nameCell.addEventListener('blur', function() {
+    currentOrder.items[currentOrder.items.length - 1].name = this.textContent.trim();
+    if (!this.textContent.trim()) {
+      nameCell.textContent = '新菜品';
+      currentOrder.items[currentOrder.items.length - 1].name = '新菜品';
+    }
+  });
+  nameCell.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      this.blur();
+    }
+  });
+}
+
+function deleteRow(index) {
+  if (currentOrder.items.length <= 1) {
+    showToast('至少保留一个菜品');
+    return;
+  }
+  currentOrder.items.splice(index, 1);
+  renderOrderTable();
+  calculateTotal();
+}
+
+// ==================== Image Generation ====================
+function generateImage() {
+  // Check all items have names
+  const unnamed = currentOrder.items.find(it => !it.name);
+  if (unnamed) {
+    showToast('有菜品名称为空，请补全');
+    return;
+  }
+
+  // Populate export area
+  const exportArea = document.getElementById('export-area');
+  document.getElementById('exportTitle').textContent = currentOrder.customer;
+
+  const exportBody = document.getElementById('exportBody');
+  exportBody.innerHTML = '';
+  currentOrder.items.forEach(item => {
+    const tr = document.createElement('tr');
+    const qtyDisplay = item.unit === 'kg' ? item.qty : item.qty + item.unit;
+    const subtotal = item.subtotal > 0 ? item.subtotal.toFixed(2) : '-';
+    const price = item.price ? item.price.toFixed(2) : '-';
+    tr.innerHTML = `
+      <td>${escapeHtml(item.name)}</td>
+      <td>${qtyDisplay}</td>
+      <td>${price}</td>
+      <td>${subtotal}</td>
+    `;
+    exportBody.appendChild(tr);
+  });
+
+  let total = 0;
+  currentOrder.items.forEach(it => total += it.subtotal);
+  document.getElementById('exportTotal').textContent = '合计：¥' + total.toFixed(2) + ' 元';
+  document.getElementById('exportTime').textContent = formatDateTime(new Date());
+
+  // Move export area to visible for rendering
+  exportArea.style.position = 'absolute';
+  exportArea.style.top = '0';
+  exportArea.style.left = '0';
+  exportArea.style.zIndex = '-1';
+  exportArea.style.opacity = '0';
+
+  setTimeout(() => {
+    html2canvas(exportArea, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      width: 720
+    }).then(canvas => {
+      exportArea.style.position = 'fixed';
+      exportArea.style.top = '-9999px';
+      exportArea.style.left = '-9999px';
+      exportArea.style.zIndex = '';
+      exportArea.style.opacity = '';
+
+      canvas.toBlob(blob => {
+        generatedImageBlob = blob;
+        const url = URL.createObjectURL(blob);
+        document.getElementById('imagePreview').innerHTML = `<img src="${url}" style="width:100%;max-width:360px;display:block;margin:0 auto;">`;
+        document.getElementById('imageModal').classList.add('active');
+      }, 'image/png');
+    }).catch(err => {
+      exportArea.style.position = 'fixed';
+      exportArea.style.top = '-9999px';
+      exportArea.style.left = '-9999px';
+      exportArea.style.zIndex = '';
+      exportArea.style.opacity = '';
+      showToast('图片生成失败，请重试');
+      console.error(err);
+    });
+  }, 100);
+}
+
+function saveImage() {
+  if (!generatedImageBlob) return;
+  const url = URL.createObjectURL(generatedImageBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = currentOrder.customer + '_' + formatFileDate(new Date()) + '.png';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast('图片已开始下载');
+}
+
+function shareImage() {
+  if (!generatedImageBlob) return;
+  if (navigator.share && navigator.canShare) {
+    const file = new File([generatedImageBlob], '订单.png', { type: 'image/png' });
+    if (navigator.canShare({ files: [file] })) {
+      navigator.share({
+        title: currentOrder.customer,
+        files: [file]
+      }).catch(() => {});
+      return;
+    }
+  }
+  // Fallback: save
+  saveImage();
+  showToast('当前浏览器不支持直接分享，已保存图片');
+}
+
+function closeModal() {
+  document.getElementById('imageModal').classList.remove('active');
+}
+
+// ==================== History ====================
+function saveOrder() {
+  if (!currentOrder.customer || currentOrder.items.length === 0) {
+    showToast('订单内容为空');
+    return;
+  }
+
+  const orders = getHistoryOrders();
+  const orderData = {
+    id: editingHistoryId || Date.now().toString(),
+    customer: currentOrder.customer,
+    items: JSON.parse(JSON.stringify(currentOrder.items)),
+    time: currentOrder.time || formatDateTime(new Date()),
+    total: currentOrder.items.reduce((s, it) => s + it.subtotal, 0),
+    createdAt: editingHistoryId ? (orders.find(o => o.id === editingHistoryId) || {}).createdAt || Date.now() : Date.now()
+  };
+
+  if (editingHistoryId) {
+    const idx = orders.findIndex(o => o.id === editingHistoryId);
+    if (idx >= 0) orders[idx] = orderData;
+  } else {
+    orders.unshift(orderData);
+  }
+
+  localStorage.setItem('vegOrders', JSON.stringify(orders));
+  showToast('订单已保存');
+}
+
+function getHistoryOrders() {
+  try {
+    return JSON.parse(localStorage.getItem('vegOrders') || '[]');
+  } catch { return []; }
+}
+
+function loadHistory() {
+  const orders = getHistoryOrders();
+  const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+  const filtered = keyword ? orders.filter(o => o.customer.toLowerCase().includes(keyword)) : orders;
+
+  // Clean old orders (>30 days)
+  const now = Date.now();
+  const valid = orders.filter(o => now - o.createdAt < 30 * 24 * 60 * 60 * 1000);
+  if (valid.length !== orders.length) {
+    localStorage.setItem('vegOrders', JSON.stringify(valid));
+  }
+
+  const list = document.getElementById('historyList');
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="empty-state"><div class="icon">📭</div><p>${keyword ? '没有找到匹配的订单' : '暂无历史订单'}</p></div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(order => `
+    <div class="history-item" onclick="editHistoryOrder('${order.id}')">
+      <div class="info">
+        <div class="customer">${escapeHtml(order.customer)}</div>
+        <div class="meta">${order.time} · ${order.items.length}种菜品</div>
+      </div>
+      <div class="amount">¥${order.total.toFixed(2)}</div>
+      <div class="arrow">›</div>
+    </div>
+  `).join('');
+}
+
+function filterHistory() { loadHistory(); }
+
+function editHistoryOrder(id) {
+  const orders = getHistoryOrders();
+  const order = orders.find(o => o.id === id);
+  if (!order) return;
+
+  currentOrder = {
+    customer: order.customer,
+    items: JSON.parse(JSON.stringify(order.items)),
+    time: order.time
+  };
+  editingHistoryId = id;
+  renderEditPage();
+  navigateTo('edit');
+}
+
+// ==================== Voice Input ====================
+function toggleVoice() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    showToast('当前浏览器不支持语音识别，请使用Chrome');
+    return;
+  }
+
+  if (isRecording) {
+    stopVoice();
+    return;
+  }
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SpeechRecognition();
+  recognition.lang = 'zh-CN';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  let finalTranscript = '';
+  const textarea = document.getElementById('orderInput');
+
+  recognition.onstart = () => {
+    isRecording = true;
+    document.getElementById('voiceBtn').classList.add('recording');
+    document.getElementById('voiceBtnText').textContent = '停止录音';
+    document.getElementById('voiceHint').classList.add('active');
+  };
+
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) {
+        finalTranscript += event.results[i][0].transcript;
+      } else {
+        interim += event.results[i][0].transcript;
+      }
+    }
+    textarea.value = finalTranscript + interim;
+    // Auto detect customer name from first line
+    if (finalTranscript && !document.getElementById('customerName').value) {
+      const firstLine = finalTranscript.split('\n')[0].trim();
+      if (firstLine.length <= 10) {
+        document.getElementById('customerName').value = firstLine.replace(/订单$/, '').trim();
+      }
+    }
+  };
+
+  recognition.onerror = (e) => {
+    console.error('Speech error:', e.error);
+    if (e.error === 'not-allowed') {
+      showToast('请允许麦克风权限');
+    }
+    stopVoice();
+  };
+
+  recognition.onend = () => {
+    if (isRecording) {
+      // Auto restart if still recording
+      try { recognition.start(); } catch(e) { stopVoice(); }
+    }
+  };
+
+  try {
+    recognition.start();
+  } catch(e) {
+    showToast('语音启动失败，请重试');
+  }
+}
+
+function stopVoice() {
+  isRecording = false;
+  if (recognition) {
+    recognition.abort();
+    recognition = null;
+  }
+  document.getElementById('voiceBtn').classList.remove('recording');
+  document.getElementById('voiceBtnText').textContent = '语音输入';
+  document.getElementById('voiceHint').classList.remove('active');
+}
+
+// ==================== Image OCR ====================
+function triggerImageUpload() {
+  document.getElementById('imageInput').click();
+}
+
+function handleImageUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  // Validate file type
+  if (!file.type.startsWith('image/')) {
+    showToast('请选择图片文件');
+    return;
+  }
+
+  // Validate file size (max 10MB)
+  if (file.size > 10 * 1024 * 1024) {
+    showToast('图片不能超过10MB');
+    return;
+  }
+
+  // Show preview
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    document.getElementById('ocrPreview').src = e.target.result;
+    performOCR(e.target.result);
+  };
+  reader.readAsDataURL(file);
+
+  // Reset input so same file can be selected again
+  event.target.value = '';
+}
+
+async function performOCR(imageData) {
+  const overlay = document.getElementById('ocrOverlay');
+  const progressFill = document.getElementById('ocrProgressFill');
+  const progressText = document.getElementById('ocrProgressText');
+  const statusText = document.getElementById('ocrStatus');
+
+  overlay.classList.add('active');
+  progressFill.style.width = '0%';
+  progressText.textContent = '0%';
+  statusText.textContent = '正在加载识别引擎...';
+
+  try {
+    const worker = await Tesseract.createWorker('chi_sim+eng', 1, {
+      logger: m => {
+        if (m.status === 'recognizing text') {
+          const pct = Math.round(m.progress * 100);
+          progressFill.style.width = pct + '%';
+          progressText.textContent = pct + '%';
+          statusText.textContent = '正在识别文字...';
+        } else if (m.status === 'loading language traineddata') {
+          const pct = Math.round(m.progress * 100);
+          progressFill.style.width = (pct * 0.4) + '%';
+          progressText.textContent = Math.round(pct * 0.4) + '%';
+          statusText.textContent = '正在下载中文语言包（首次较慢）...';
+        } else if (m.status === 'initializing api') {
+          statusText.textContent = '正在初始化...';
+        }
+      }
+    });
+
+    const { data: { text } } = await worker.recognize(imageData);
+    await worker.terminate();
+
+    if (text.trim()) {
+      // Clean up OCR result
+      let cleanedText = text
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line.length > 0)
+        .join('\n');
+
+      // Remove common OCR artifacts
+      cleanedText = cleanedText.replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s\n.\/捆个框袋把扎份盘包瓶盒箱篓斤kgKG]+/g, '');
+
+      // Fill textarea
+      const textarea = document.getElementById('orderInput');
+      if (textarea.value.trim()) {
+        textarea.value += '\n' + cleanedText;
+      } else {
+        textarea.value = cleanedText;
+      }
+
+      // Try auto-detect customer name
+      const firstLine = cleanedText.split('\n')[0].trim();
+      if (firstLine && !document.getElementById('customerName').value) {
+        if (firstLine.includes('订单') || (firstLine.length <= 10 && !/\d/.test(firstLine))) {
+          document.getElementById('customerName').value = firstLine.replace(/订单$/, '').trim();
+        }
+      }
+
+      showToast('识别完成，请检查并补充');
+    } else {
+      showToast('未能识别到文字，请手动输入');
+    }
+  } catch (err) {
+    console.error('OCR error:', err);
+    showToast('识别失败，请重试或手动输入');
+  }
+
+  overlay.classList.remove('active');
+}
+function formatDateTime(date) {
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+  const h = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return y + '年' + m + '月' + d + '日 ' + h + ':' + min;
+}
+
+function formatFileDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return y + m + d;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 2000);
+}
+
+function loadDemo() {
+  document.getElementById('orderInput').value = '华惠福订单\n小葱1\n蒜苗1\n精品莴笋2\n绿芹菜1\n大葱1捆';
+  document.getElementById('customerName').value = '华惠福';
+  showToast('已加载示例订单');
+}
+</script>
+</body>
+</html>
