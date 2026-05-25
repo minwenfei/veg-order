@@ -1068,7 +1068,6 @@ function generateImage() {
     return;
   }
 
-  // Populate export area — no scaling, just a clean long image
   const exportArea = document.getElementById('export-area');
   document.getElementById('exportTitle').textContent = currentOrder.customer;
 
@@ -1099,32 +1098,30 @@ function generateImage() {
   document.getElementById('exportTotal').textContent = '合计：¥' + total.toFixed(2) + ' 元';
   document.getElementById('exportTime').textContent = formatDateTime(new Date());
 
-  // Move export area to visible for rendering
-  exportArea.style.position = 'absolute';
-  exportArea.style.top = '0';
-  exportArea.style.left = '0';
-  exportArea.style.zIndex = '-1';
-  exportArea.style.opacity = '0';
+  // Force export area visible at fixed off-screen position before capture
+  // (opacity 0 / z-index -1 causes blank on mobile browsers)
+  exportArea.style.cssText = 'position:fixed !important; top:0 !important; left:-9999px !important; width:720px !important; visibility:visible !important; opacity:1 !important; z-index:0 !important; overflow:visible !important;';
 
-  setTimeout(() => {
+  // Allow DOM to reflow
+  requestAnimationFrame(() => {
     const scrollH = exportArea.scrollHeight;
     const imgWidth = 720;
-    // Use scale=1 to avoid canvas size limit (max ~16384px on most devices)
-    // At 720px wide, 30 rows of ~50px each = 1500px + header/footer ≈ 1800px → well within limit
+
     html2canvas(exportArea, {
-      scale: 1,
+      scale: 2,
       useCORS: true,
       backgroundColor: '#ffffff',
       width: imgWidth,
       height: scrollH,
+      x: 0,
+      y: 0,
+      scrollX: 0,
+      scrollY: 0,
       windowWidth: imgWidth,
       windowHeight: scrollH
     }).then(canvas => {
-      exportArea.style.position = 'fixed';
-      exportArea.style.top = '-9999px';
-      exportArea.style.left = '-9999px';
-      exportArea.style.zIndex = '';
-      exportArea.style.opacity = '';
+      // Hide back after capture
+      exportArea.style.cssText = 'position:fixed !important; top:-9999px !important; left:-9999px !important; width:720px !important; visibility:visible !important; opacity:1 !important; z-index:0 !important; overflow:visible !important;';
 
       canvas.toBlob(blob => {
         generatedImageBlob = blob;
@@ -1133,15 +1130,11 @@ function generateImage() {
         document.getElementById('imageModal').classList.add('active');
       }, 'image/png');
     }).catch(err => {
-      exportArea.style.position = 'fixed';
-      exportArea.style.top = '-9999px';
-      exportArea.style.left = '-9999px';
-      exportArea.style.zIndex = '';
-      exportArea.style.opacity = '';
+      exportArea.style.cssText = 'position:fixed !important; top:-9999px !important; left:-9999px !important; width:720px !important; visibility:visible !important; opacity:1 !important; z-index:0 !important; overflow:visible !important;';
       showToast('图片生成失败，请重试');
       console.error(err);
     });
-  }, 200);
+  });
 }
 
 function saveImage() {
